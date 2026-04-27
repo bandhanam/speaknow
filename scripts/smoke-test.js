@@ -154,19 +154,31 @@ check("Translate() strips region suffix + guards against echo", () => {
   mustContain("web/app.js", "mm: \"en\"");
   mustContain("web/app.js", "mm: \"hi\"");
 });
-check("Lingva is the primary translation engine, MyMemory is the fallback", () => {
-  // Free, no-key Lingva proxy in front of Google Translate is now the
-  // primary engine; MyMemory is only used if every Lingva mirror is down.
+check("Translation races multiple engines in parallel for low latency", () => {
+  // Speed optimization: instead of trying engines sequentially (where a slow
+  // mirror blocks for its full timeout before we try the next), we fire
+  // Google direct + every Lingva mirror + MyMemory in parallel and take the
+  // first valid response via Promise.any. Slower siblings get aborted.
   mustContain("web/app.js", "LINGVA_MIRRORS");
-  mustContain("web/app.js", "translateViaLingva");
+  mustContain("web/app.js", "translateViaGoogle");
+  mustContain("web/app.js", "translateViaLingvaMirror");
   mustContain("web/app.js", "translateViaMyMemory");
+  mustContain("web/app.js", "Promise.any");
+  mustContain("web/app.js", "translate.googleapis.com/translate_a/single");
   mustContain("web/app.js", "lingva.ml");
-  // We rotate through multiple mirrors so a single one going down doesn't
-  // break the demo — assert at least 2 are configured.
+  // Assert at least 2 Lingva mirrors so a single mirror outage isn't fatal.
   const body = fs.readFileSync(path.join(root, "web/app.js"), "utf8");
   const mirrors = (body.match(/https:\/\/[\w.-]*lingva[\w.-]*/g) || []).length
     + (body.match(/https:\/\/translate\.plausibility\.cloud/g) || []).length;
   if (mirrors < 2) throw new Error(`expected >=2 Lingva mirrors, found ${mirrors}`);
+});
+check("Translation results are cached in localStorage for instant repeats", () => {
+  // Repeated phrases ("hello", "thank you") should be instant on the second
+  // hit — we LRU-cache them in localStorage with a hard cap on entries.
+  mustContain("web/app.js", "TRANSLATION_CACHE_KEY");
+  mustContain("web/app.js", "TRANSLATION_CACHE_MAX");
+  mustContain("web/app.js", "tcacheGet");
+  mustContain("web/app.js", "tcacheSet");
 });
 
 console.log("\nDesktop preview module:");

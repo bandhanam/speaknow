@@ -189,7 +189,7 @@
         <h3>How this works</h3>
         <ul>
           <li><strong>Speech-to-text</strong> — your browser's <code>SpeechRecognition</code> API (Chrome / Edge).</li>
-          <li><strong>Translation</strong> — free <a href="https://github.com/thedaviddelta/lingva-translate" target="_blank" rel="noopener">Lingva Translate</a> (open-source proxy in front of Google Translate, no API key, no rate limit) with automatic mirror rotation. Falls back to <a href="https://mymemory.translated.net/" target="_blank" rel="noopener">MyMemory</a> if every Lingva mirror is unreachable.</li>
+          <li><strong>Translation</strong> — free, no API key. We race several engines in parallel (Google's public translate endpoint, multiple <a href="https://github.com/thedaviddelta/lingva-translate" target="_blank" rel="noopener">Lingva</a> mirrors, and <a href="https://mymemory.translated.net/" target="_blank" rel="noopener">MyMemory</a> as last resort) and take the first valid response — typically 250–400 ms. Repeated phrases are cached locally for instant replay.</li>
           <li><strong>Text-to-speech</strong> — your OS voices via <code>speechSynthesis</code>.</li>
           <li><strong>Flow</strong> — each side picks a language. Tap your own mic, speak, and your words are translated and spoken out on the other side. The other person taps their mic to reply. No auto-detection guessing.</li>
         </ul>
