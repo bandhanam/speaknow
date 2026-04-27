@@ -168,6 +168,24 @@ cases take engines, and engines hide all native code.
 
 ---
 
+## Web demo
+
+The `web/` folder is a self-contained static demo of the same flow using
+browser APIs (SpeechRecognition + MyMemory + SpeechSynthesis). Run it
+locally with `npm run web`, or deploy it to Vercel:
+
+1. Import the repo into Vercel.
+2. **Set Root Directory to `web`** (so Vercel ignores the Android/Gradle
+   parts of the repo).
+3. **Framework Preset**: `Other`.
+4. Leave Build Command, Output Directory, and Install Command empty.
+5. Deploy.
+
+The `web/vercel.json` adds the right headers (incl. `Permissions-Policy:
+microphone=(self)` so the browser allows mic access on the deployed URL).
+
+---
+
 ## Licensing notes
 
 - Vosk models — Apache 2.0
