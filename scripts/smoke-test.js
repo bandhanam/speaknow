@@ -145,6 +145,27 @@ check("Audio mode toggle (Speaker / Normal) is wired", () => {
   mustContain("web/app.js", "setAudioMode");
   mustContain("web/app.js", "audioMode");
 });
+check("Mobile TTS uses <audio> + Google TTS endpoint with synth fallback", () => {
+  // utter.volume is ignored on most Android Chrome builds, which is why the
+  // Speaker/Normal toggle felt broken before. The new path streams the
+  // Google Translate TTS endpoint into an <audio> element where .volume
+  // and .playbackRate actually take effect.
+  mustContain("web/app.js", "speakViaAudio");
+  mustContain("web/app.js", "speakViaSynth");
+  mustContain("web/app.js", "googleTtsUrl");
+  mustContain("web/app.js", "translate.google.com/translate_tts");
+  // First-tap unlock is required because mobile browsers block .play()
+  // outside a user gesture; without this the FIRST translation is silent.
+  mustContain("web/app.js", "unlockTtsAudio");
+});
+check("Mic switching: tapping the OTHER mic mid-recording swaps sides", () => {
+  // The previous version disabled the inactive mic, which made mid-phrase
+  // switching feel broken on touchscreens. We now keep both mics tappable
+  // and route the swap through pendingSwapTo, consumed in onend().
+  mustContain("web/app.js", "pendingSwapTo");
+  mustContain("web/app.js", "muted-other");
+  mustContain("web/style.css", ".mic.side-mic.muted-other");
+});
 check("Translate() strips region suffix + guards against echo", () => {
   // Both engines (Lingva primary, MyMemory fallback) only accept ISO-639-1
   // codes. Region variants produce garbage/echoes. Keep these checks so we

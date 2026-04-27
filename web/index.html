@@ -190,7 +190,7 @@
         <ul>
           <li><strong>Speech-to-text</strong> — your browser's <code>SpeechRecognition</code> API (Chrome / Edge).</li>
           <li><strong>Translation</strong> — free, no API key. We race several engines in parallel (Google's public translate endpoint, multiple <a href="https://github.com/thedaviddelta/lingva-translate" target="_blank" rel="noopener">Lingva</a> mirrors, and <a href="https://mymemory.translated.net/" target="_blank" rel="noopener">MyMemory</a> as last resort) and take the first valid response — typically 250–400 ms. Repeated phrases are cached locally for instant replay.</li>
-          <li><strong>Text-to-speech</strong> — your OS voices via <code>speechSynthesis</code>.</li>
+          <li><strong>Text-to-speech</strong> — Google's free TTS endpoint streamed into an <code>&lt;audio&gt;</code> element so volume actually works on mobile (Android Chrome ignores <code>speechSynthesis</code> volume). Falls back to your OS voices via <code>speechSynthesis</code> if the network path is blocked.</li>
           <li><strong>Flow</strong> — each side picks a language. Tap your own mic, speak, and your words are translated and spoken out on the other side. The other person taps their mic to reply. No auto-detection guessing.</li>
         </ul>
         <p class="muted">

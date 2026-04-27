@@ -195,6 +195,10 @@ let hasSpokenAny = false;
 let activeBubble = null;       // the chat bubble being filled by current turn
 let autoArmOther = true;       // after a translate, auto-enable the other side
 let lastTranslation = { text: "", locale: "" }; // for ad-hoc replay
+let pendingSwapTo = null;      // "a"|"b" — set when user taps the OTHER mic
+                               // mid-recording; consumed by recognizer.onend
+                               // to immediately arm that side without
+                               // requiring the user to tap twice.
 
 // Silence detection uses a polling loop on a wall-clock timestamp. We use
 // TWO windows so the mic is neither too eager nor too patient:
@@ -306,7 +310,12 @@ function refreshSideLabels() {
 }
 
 // Update the active state on the Speaker / Normal toggle and remember it.
+// When the user EXPLICITLY taps the toggle (persist=true) we play a tiny
+// test phrase so they get instant audible feedback that the toggle works —
+// without this the toggle felt broken on mobile because the only proof it
+// did anything was the next translation, which might be 30s away.
 function setAudioMode(mode, persist = true) {
+  const previous = audioMode;
   audioMode = mode === "normal" ? "normal" : "speaker";
   const speakerBtn = $("audio-speaker");
   const normalBtn  = $("audio-normal");
@@ -317,7 +326,17 @@ function setAudioMode(mode, persist = true) {
     speakerBtn.setAttribute("aria-selected", String(isSpeaker));
     normalBtn .setAttribute("aria-selected", String(!isSpeaker));
   }
-  if (persist) savePrefs();
+  if (persist) {
+    savePrefs();
+    // Audible confirmation (only when this is a real user action, not the
+    // initial restore from localStorage). Fire-and-forget — never block UI
+    // on the test tone.
+    if (previous !== audioMode) {
+      const sample = audioMode === "speaker" ? "Speaker mode" : "Normal mode";
+      // English locale for the sample so it works regardless of selected langs.
+      speak(sample, "en-US").catch((e) => console.warn("[tts] test sound failed:", e));
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -329,20 +348,25 @@ function setStatus(text, isError = false) {
 }
 
 // Mark a side as the current speaker. Both mic buttons share the .listening
-// pulse; the OTHER side's mic gets disabled so a second recognizer can't
-// stomp on the active one mid-phrase.
+// pulse; the OTHER side gets a "muted" visual hint but stays TAPPABLE so
+// the user can swap mid-phrase (we route the tap through pendingSwapTo).
 function setActiveSide(sideId) {
   activeSide = sideId;
   for (const k of Object.keys(SIDES)) {
     const s = SIDES[k];
     const isActive = sideId === k;
     s.micBtn.classList.toggle("listening", isActive);
+    s.micBtn.classList.toggle("muted-other", sideId !== null && !isActive);
     s.sideEl.classList.toggle("is-active", isActive);
     s.micBtn.setAttribute("aria-label",
-      isActive ? "Stop listening" : `${shortLabel(findLang(s.sel.value))} — tap to talk`);
-    // Disable the inactive mic when a side is recording, so people don't
-    // try to interrupt the recognizer.
-    s.micBtn.disabled = sideId !== null && !isActive;
+      isActive ? "Stop listening"
+        : sideId !== null
+          ? `Switch to ${shortLabel(findLang(s.sel.value))}`
+          : `${shortLabel(findLang(s.sel.value))} — tap to talk`);
+    // Always keep both mics tappable. The click handler decides whether to
+    // start, stop, or swap — keeping them enabled removes the confusion of
+    // "I tapped and nothing happened" on touchscreens.
+    s.micBtn.disabled = false;
   }
 }
 
@@ -400,6 +424,7 @@ function appendBubble(sideId, said, sourceLang, targetLang) {
                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
         </svg><span>Play loud</span>`;
       loud.addEventListener("click", async () => {
+        unlockTtsAudio(); // first-tap unlock for autoplay-blocked mobile
         loud.classList.add("speaking");
         try { await speak(text, locale, { loud: true }); }
         finally { loud.classList.remove("speaking"); }
@@ -414,7 +439,7 @@ function appendBubble(sideId, said, sourceLang, targetLang) {
           <path d="M16 8a5 5 0 010 8" fill="none" stroke="currentColor"
                 stroke-width="2" stroke-linecap="round"/>
         </svg><span>Replay</span>`;
-      normal.addEventListener("click", () => speak(text, locale));
+      normal.addEventListener("click", () => { unlockTtsAudio(); speak(text, locale); });
 
       actions.append(loud, normal);
       wrap.appendChild(actions);
@@ -576,7 +601,8 @@ function buildRecognizer(lang) {
   };
 
   rec.onend = async () => {
-    console.log("[mic] onend     lastFinal=%o stoppedBySilence=%o", lastFinal, stoppedBySilence);
+    console.log("[mic] onend     lastFinal=%o stoppedBySilence=%o pendingSwap=%o",
+      lastFinal, stoppedBySilence, pendingSwapTo);
     clearSilenceTimer();
     const sideAtEnd = activeSide;
     setActiveSide(null);
@@ -584,6 +610,11 @@ function buildRecognizer(lang) {
     const text = lastFinal.trim();
     lastFinal = "";
     lastInterim = "";
+    // Snapshot + clear pendingSwapTo BEFORE the await so a second tap during
+    // translation doesn't overwrite our intent unpredictably.
+    const swapTarget = pendingSwapTo;
+    pendingSwapTo = null;
+
     if (text && sideAtEnd) {
       await runTranslateAndSpeak(sideAtEnd, text);
     } else if (stoppedBySilence) {
@@ -604,6 +635,19 @@ function buildRecognizer(lang) {
       }
     }
     stoppedBySilence = false;
+
+    // If the user asked to swap mics mid-phrase, honour it now that this
+    // recognizer is fully torn down. This is what makes mic switching
+    // actually feel responsive on mobile — without this, the user would
+    // tap mic-B, see nothing happen (because mic-A was still cleaning up),
+    // and have to tap again.
+    if (swapTarget && !isListening()) {
+      console.log("[mic] consuming pendingSwap → side", swapTarget);
+      // Small defer so we're outside the current event-loop tick — Chrome
+      // sometimes throws "InvalidStateError" if you start() too soon after
+      // a stop().
+      setTimeout(() => startListeningSide(swapTarget), 60);
+    }
   };
 
   return rec;
@@ -887,29 +931,154 @@ function getVoicesReady(timeoutMs = 1500) {
   });
 }
 
-async function speak(text, locale, opts = {}) {
+// ---------------------------------------------------------------------------
+// Text-to-speech — TWO-engine approach so mobile actually works.
+//
+// PRIMARY: Google Translate's free TTS endpoint streamed into an <audio>
+// element. This is the only path where:
+//   • <audio>.volume actually works on Android Chrome (utter.volume is
+//     ignored on most Android builds — that's the bug behind "Speaker
+//     toggle does nothing").
+//   • <audio>.playbackRate gives real speed control without distortion.
+//   • We get a consistent voice across devices (the system's built-in
+//     Hindi/Tamil voices vary wildly; some phones have none at all).
+//
+// FALLBACK: window.speechSynthesis. Used only if the network TTS fetch
+// fails (offline, blocked, or the endpoint changes shape). We keep this
+// so the demo works without a network for the TTS step alone.
+// ---------------------------------------------------------------------------
+
+// One persistent <audio> element we reuse for every utterance. Reusing
+// matters on mobile: creating fresh <audio> elements per call sometimes
+// triggers Chrome's autoplay-policy block even after the first user gesture.
+let ttsAudio = null;
+function getTtsAudio() {
+  if (ttsAudio) return ttsAudio;
+  ttsAudio = new Audio();
+  ttsAudio.preload = "auto";
+  // Deliberately NOT setting crossOrigin — the Google TTS endpoint doesn't
+  // send CORS headers, and setting crossOrigin would force a CORS preflight
+  // and break playback. <audio> can play cross-origin sources just fine
+  // without it (we just can't read the buffer back via Web Audio, which we
+  // never need to do).
+  // playsinline keeps Safari from going fullscreen on iPhone.
+  ttsAudio.setAttribute("playsinline", "true");
+  return ttsAudio;
+}
+
+// Once the user taps any mic, mark the audio element as "user-gesture-armed"
+// so subsequent .play() calls aren't blocked by Chrome's autoplay policy.
+// Without this, the FIRST translation after page load is silent on mobile.
+let ttsUnlocked = false;
+async function unlockTtsAudio() {
+  if (ttsUnlocked) return;
+  const audio = getTtsAudio();
+  try {
+    // Tiny 1-frame silent MP3 (data URL). Playing it from inside the user
+    // gesture handler "primes" the element so we can .play() programmatically
+    // later without an autoplay block.
+    audio.src =
+      "data:audio/mp3;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4Ljc2LjEwMAAAAAAAAAAAAAAA//tQwAADAAABpAAAACAAADSAAAABMQU1FMy4xMDABLcAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    audio.volume = 0; // muted prime
+    await audio.play().catch(() => {});
+    audio.pause();
+    audio.currentTime = 0;
+    audio.volume = 1;
+    ttsUnlocked = true;
+    console.log("[tts] audio unlocked via user gesture");
+  } catch (err) {
+    console.warn("[tts] couldn't unlock audio (will rely on speechSynthesis):", err);
+  }
+}
+
+// Build Google Translate TTS URL. This is the same endpoint Google's own
+// translate.google.com speaker icon uses (`client=tw-ob`). No key, no quota
+// for short snippets. Max ~200 chars per request — for longer text we'd
+// need to chunk on sentence boundaries, but the chat bubbles are typically
+// under that limit so we keep it simple.
+function googleTtsUrl(text, locale) {
+  // Endpoint expects ISO-639-1 (e.g. "hi"), not BCP-47 ("hi-IN"), for the
+  // language hint. The voice itself is region-neutral.
+  const tl = String(locale || "").split("-")[0].toLowerCase() || "en";
+  // Cap at 200 chars to stay safely under the endpoint's silent-truncation
+  // threshold; we trim mid-word rather than mid-sentence here for safety.
+  const safe = String(text || "").slice(0, 200);
+  return (
+    "https://translate.google.com/translate_tts" +
+    "?ie=UTF-8&client=tw-ob" +
+    `&tl=${encodeURIComponent(tl)}` +
+    `&q=${encodeURIComponent(safe)}`
+  );
+}
+
+// Map our audioMode + opts.loud to actual playback parameters.
+// audioMode "speaker"  → loud + slightly slower (clearer on phone speakers)
+// audioMode "normal"   → moderate
+// opts.loud === true   → max volume + slow rate (Replay-loud button)
+function ttsParamsFor(opts) {
+  if (opts.loud === true) return { volume: 1.0,  rate: 0.85 };
+  if (audioMode === "speaker") return { volume: 1.0,  rate: 0.95 };
+  return { volume: 0.7, rate: 1.0 }; // "normal"
+}
+
+async function speakViaAudio(text, locale, opts = {}) {
+  const audio = getTtsAudio();
+  const url = googleTtsUrl(text, locale);
+  const { volume, rate } = ttsParamsFor(opts);
+
+  console.log("[tts] <audio> path", { locale, volume, rate, url });
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      audio.removeEventListener("ended", onEnd);
+      audio.removeEventListener("error", onError);
+    };
+    const onEnd = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      console.log("[tts] <audio> onended");
+      resolve();
+    };
+    const onError = (e) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      console.warn("[tts] <audio> error", e);
+      reject(new Error("audio playback failed"));
+    };
+
+    audio.addEventListener("ended", onEnd);
+    audio.addEventListener("error", onError);
+
+    audio.volume       = volume;
+    audio.playbackRate = rate;
+    audio.src          = url;
+
+    audio.play()
+      .then(() => console.log("[tts] <audio> play() ok"))
+      .catch((err) => onError(err));
+  });
+}
+
+async function speakViaSynth(text, locale, opts = {}) {
   if (!("speechSynthesis" in window)) {
     console.warn("[tts] speechSynthesis not supported");
     return;
   }
-  if (!text) return;
-
   const isLoud    = opts.loud === true;
   const isSpeaker = !isLoud && audioMode === "speaker";
   const wantsBestVoice = isLoud || isSpeaker;
 
-  // Make sure voices are loaded before we pick one — empty getVoices() on
-  // first call is the #1 cause of "no audio" on mobile.
   const voices = await getVoicesReady();
   const localeVoices = voices.filter((v) => v.lang === locale)
     .concat(voices.filter((v) => v.lang?.startsWith(locale.split("-")[0]) && v.lang !== locale));
 
-  console.log("[tts] speak", {
+  console.log("[tts] synth path", {
     locale, audioMode, opts,
     voicesCount: voices.length,
     localeVoicesCount: localeVoices.length,
-    paused: window.speechSynthesis.paused,
-    pending: window.speechSynthesis.pending,
   });
 
   return new Promise((resolve) => {
@@ -921,44 +1090,47 @@ async function speak(text, locale, opts = {}) {
         || localeVoices.find((v) => /natural|premium|enhanced|neural/i.test(v.name))
         || localeVoices[0]
       : localeVoices[0];
-    if (preferred) {
-      utter.voice = preferred;
-      console.log("[tts] picked voice:", preferred.name, preferred.lang);
-    } else {
-      console.log("[tts] no exact voice — falling back to default for lang", locale);
-    }
+    if (preferred) utter.voice = preferred;
 
-    if (isLoud) {
-      utter.volume = 1.0;
-      utter.rate   = 0.9;
-      utter.pitch  = 1.0;
-    } else if (isSpeaker) {
-      utter.volume = 1.0;
-      utter.rate   = 0.95;
-      utter.pitch  = 1.0;
-    } else {
-      // "normal" — keep volume audible. 0.7 was too quiet on mobile speakers
-      // where the user already controls volume from hardware buttons.
-      utter.volume = 0.9;
-      utter.rate   = 1.0;
-      utter.pitch  = 1.0;
-    }
+    const { volume, rate } = ttsParamsFor(opts);
+    // utter.volume is ignored on many Android Chrome builds; we set it
+    // anyway for desktop + iOS where it does work.
+    utter.volume = Math.max(volume, 0.9);
+    utter.rate   = rate;
+    utter.pitch  = 1.0;
 
-    utter.onstart = () => console.log("[tts] onstart");
-    utter.onend   = () => { console.log("[tts] onend"); resolve(); };
-    utter.onerror = (e) => { console.warn("[tts] onerror", e?.error || e); resolve(); };
+    utter.onstart = () => console.log("[tts] synth onstart");
+    utter.onend   = () => { console.log("[tts] synth onend"); resolve(); };
+    utter.onerror = (e) => { console.warn("[tts] synth onerror", e?.error || e); resolve(); };
 
     try {
-      // Some Chromes leave the queue paused after a previous utterance was
-      // cancelled — explicitly resume before queuing the new one.
       if (window.speechSynthesis.paused) window.speechSynthesis.resume();
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(utter);
     } catch (err) {
-      console.warn("[tts] speak threw", err);
+      console.warn("[tts] synth speak threw", err);
       resolve();
     }
   });
+}
+
+async function speak(text, locale, opts = {}) {
+  if (!text) return;
+  // Always cancel any speechSynthesis queue + pause the <audio> before a
+  // new utterance so we never get two voices overlapping.
+  try { window.speechSynthesis?.cancel(); } catch (_) {}
+  try { ttsAudio?.pause(); } catch (_) {}
+
+  // 1) Try the <audio> path — this is what makes mobile actually work.
+  try {
+    await speakViaAudio(text, locale, opts);
+    return;
+  } catch (audioErr) {
+    console.warn("[tts] <audio> path failed, falling back to speechSynthesis:", audioErr.message);
+  }
+
+  // 2) Fall back to the system TTS if the network path failed.
+  await speakViaSynth(text, locale, opts);
 }
 
 // ---------------------------------------------------------------------------
@@ -1018,12 +1190,27 @@ function stopListening() {
 
 // Wire each mic. Tapping an inactive mic starts that side; tapping the active
 // mic stops it. Tapping the disabled (other) mic does nothing.
+//
+// We also "unlock" the <audio> element on every mic tap. Mobile browsers
+// require a user gesture to ever .play() an <audio>, and that grant is
+// per-element. Calling unlockTtsAudio() from inside this click handler is
+// what makes the FIRST translation actually audible on mobile.
 for (const sideId of ["a", "b"]) {
   SIDES[sideId].micBtn.addEventListener("click", () => {
+    unlockTtsAudio(); // intentionally not awaited — we need to react to the tap synchronously
     if (activeSide === sideId) {
       stopListening();
     } else if (activeSide === null) {
       startListeningSide(sideId);
+    } else {
+      // The OTHER side is currently active. Old behavior: do nothing (mic
+      // disabled). New behavior: stop the active side first, then arm this
+      // one so users can interrupt mid-phrase. Without this, switching mics
+      // mid-conversation feels broken on mobile because the disabled state
+      // isn't always obvious under a finger tap.
+      console.log("[mic] swap requested while side %s active", activeSide);
+      pendingSwapTo = sideId;
+      stopListening();
     }
   });
 }
@@ -1039,8 +1226,10 @@ swapBtn.addEventListener("click", () => {
 // Speaker / Normal audio mode toggle.
 const speakerBtn = $("audio-speaker");
 const normalBtn  = $("audio-normal");
-if (speakerBtn) speakerBtn.addEventListener("click", () => setAudioMode("speaker"));
-if (normalBtn)  normalBtn .addEventListener("click", () => setAudioMode("normal"));
+// Unlock <audio> on toggle taps too, in case the user flips the toggle
+// before tapping any mic — that's still a valid first user gesture.
+if (speakerBtn) speakerBtn.addEventListener("click", () => { unlockTtsAudio(); setAudioMode("speaker"); });
+if (normalBtn)  normalBtn .addEventListener("click", () => { unlockTtsAudio(); setAudioMode("normal"); });
 
 if ("speechSynthesis" in window) {
   window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
