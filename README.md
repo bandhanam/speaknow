@@ -199,6 +199,56 @@ What `vercel.json` does for you:
 `.vercelignore` keeps the Android app, Gradle wrappers, and scripts out
 of the deploy upload — only `web/` ends up at the edge.
 
+### Install on phone (PWA)
+
+The deployed web demo is now a **fully installable Progressive Web App**.
+That solves the most common pain point with web → APK converter sites:
+those wrappers run a barebones WebView with no microphone permission, so
+the mic appears to do nothing. PWAs sidestep the issue entirely — when
+"installed", the app launches in a standalone Chrome window and inherits
+**all of Chrome's permissions automatically** (mic, audio output, voices).
+
+#### Android (Chrome / Edge)
+
+1. Open the deployed site in Chrome.
+2. Tap the **Install app** button at the top of the translator card —
+   _or_ open the ⋮ menu → **Install app** / **Add to Home Screen**.
+3. Launch from the home-screen icon. Mic + audio just work.
+
+#### iPhone / iPad (Safari)
+
+1. Open the deployed site in Safari (Chrome on iOS uses Safari's engine
+   under the hood, so mic permissions still apply).
+2. Tap **Share** → **Add to Home Screen** → **Add**.
+3. Launch from the home-screen icon. Safari grants mic permission on the
+   first tap inside the standalone PWA.
+
+#### Distribute as an APK (optional)
+
+If you want a real `.apk` file to share on WhatsApp / sideload:
+
+1. Visit <https://www.pwabuilder.com/>
+2. Paste your Vercel URL.
+3. Click **Build** → **Android** → **Download Package**.
+
+PWABuilder generates a Trusted Web Activity (TWA), which is literally
+Chrome rendering your URL — meaning the same mic / audio / voices that
+work in the browser work in the APK with **zero extra permission code**.
+This is the recommended path; "free web-to-apk converter" sites generally
+ship a plain WebView with no mic permission and break voice features.
+
+What makes it installable (already wired in this repo):
+
+- `web/manifest.webmanifest` — name, icons, standalone display mode,
+  theme/background colors.
+- `web/sw.js` — service worker (cache-first shell, network-only for
+  translation calls so we never serve stale translations).
+- `web/icon.svg` / `icon-maskable.svg` / `icon-192.png` / `icon-512.png` —
+  required by Chrome for the install prompt.
+- `vercel.json` — serves `manifest.webmanifest` with the correct
+  `application/manifest+json` Content-Type and `sw.js` with
+  `Service-Worker-Allowed: /`.
+
 ---
 
 ## Licensing notes

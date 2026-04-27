@@ -1294,3 +1294,99 @@ const QUOTES = [
 })();
 
 populateLangs();
+
+// ---------------------------------------------------------------------------
+// PWA install support.
+//
+// Why bother: when the user "Adds to Home Screen", the app launches as a
+// standalone window which IS just Chrome — meaning microphone permission,
+// audio output, and Web Speech API "just work" exactly like the live
+// website. This is the cleanest fix for the "wrapped APK has no mic
+// permissions" problem: instead of fighting WebView quirks, we make the
+// site itself installable so users can skip the wrapper entirely.
+// ---------------------------------------------------------------------------
+(function initPwaInstall() {
+  // 1) Register the service worker. The PWA install prompt is gated on a
+  //    valid SW + manifest + HTTPS, so this is non-negotiable.
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker
+        .register("sw.js", { scope: "./" })
+        .then((reg) => console.log("[pwa] service worker registered, scope:", reg.scope))
+        .catch((err) => console.warn("[pwa] service worker registration failed:", err));
+    });
+  }
+
+  // 2) Detect whether we're already running as an installed PWA. If so,
+  //    don't show the install hint — they already installed it. We also
+  //    use this flag to gently hint that audio "should" work because the
+  //    PWA inherits all browser permissions.
+  const isStandalone =
+    window.matchMedia?.("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true ||
+    document.referrer.startsWith("android-app://");
+  if (isStandalone) {
+    document.documentElement.classList.add("pwa-standalone");
+    console.log("[pwa] running in standalone mode");
+  }
+
+  // 3) Wire the "beforeinstallprompt" event — Chrome/Edge fire this when
+  //    the manifest + SW + engagement criteria are satisfied. We capture
+  //    the event so we can trigger the prompt later from a real user click
+  //    (Chrome rejects programmatic .prompt() calls outside a gesture).
+  let deferredPrompt = null;
+  const installBtn = document.getElementById("install-app");
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault(); // Stop Chrome from showing its mini-infobar.
+    deferredPrompt = e;
+    if (installBtn) installBtn.hidden = false;
+    console.log("[pwa] install prompt available");
+  });
+
+  if (installBtn) {
+    installBtn.addEventListener("click", async () => {
+      if (!deferredPrompt) {
+        // No prompt available — user is on iOS Safari (no API) or already
+        // installed, or on a desktop browser that doesn't support PWAs.
+        // Show a one-time hint with manual instructions.
+        showManualInstallHint();
+        return;
+      }
+      installBtn.disabled = true;
+      deferredPrompt.prompt();
+      const choice = await deferredPrompt.userChoice;
+      console.log("[pwa] install choice:", choice.outcome);
+      deferredPrompt = null;
+      if (choice.outcome === "accepted") {
+        installBtn.hidden = true;
+      } else {
+        installBtn.disabled = false;
+      }
+    });
+  }
+
+  window.addEventListener("appinstalled", () => {
+    console.log("[pwa] appinstalled event");
+    if (installBtn) installBtn.hidden = true;
+    deferredPrompt = null;
+  });
+})();
+
+// Browser-specific install instructions for cases where beforeinstallprompt
+// isn't available (iOS Safari most notably). Only used as a fallback for
+// the install button.
+function showManualInstallHint() {
+  const ua = navigator.userAgent;
+  let msg;
+  if (/iPhone|iPad|iPod/.test(ua)) {
+    msg = "On iPhone: tap the Share button below, then 'Add to Home Screen'. The installed app gets full microphone access.";
+  } else if (/Android/.test(ua)) {
+    msg = "On Android: tap the ⋮ menu (top right), then 'Install app' or 'Add to Home Screen'. The installed app gets full microphone access automatically.";
+  } else {
+    msg = "Look for an 'Install' icon in your browser's address bar (or use the ⋮ menu → 'Install Bharat Speaks').";
+  }
+  // Reuse the status line — it's already styled and visible.
+  if (typeof setStatus === "function") setStatus(msg);
+  else alert(msg);
+}

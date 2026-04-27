@@ -316,6 +316,57 @@ html, body {
   }
 }
 
+/* "Install app" button. Subtle until tapped — we don't want it to compete
+   with the mics, but it should be obvious enough that users notice and
+   install (which is the cleanest fix for the wrapped-APK no-mic issue). */
+.install-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  border: 1px solid rgba(19, 136, 8, 0.35);
+  background: rgba(19, 136, 8, 0.08);
+  color: var(--india-green, #138808);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
+}
+.install-btn:hover {
+  background: rgba(19, 136, 8, 0.15);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(19, 136, 8, 0.18);
+}
+.install-btn:active { transform: translateY(0); }
+.install-btn[hidden] { display: none; }
+
+/* When the app is already running as an installed PWA, hide the button
+   permanently — they obviously don't need to install it again. */
+html.pwa-standalone .install-btn { display: none !important; }
+
+@media (max-width: 720px) {
+  .install-btn {
+    /* On phones, drop down to its own row below the audio toggle so it's
+       finger-tappable rather than crammed at the right edge. */
+    margin-left: 0;
+    width: 100%;
+    justify-content: center;
+    padding: 10px 14px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .install-btn {
+    color: #6fcf64;
+    border-color: rgba(111, 207, 100, 0.4);
+    background: rgba(111, 207, 100, 0.1);
+  }
+  .install-btn:hover { background: rgba(111, 207, 100, 0.18); }
+}
+
 .lang-row {
   display: grid;
   grid-template-columns: 1fr auto 1fr;

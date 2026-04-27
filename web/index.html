@@ -11,6 +11,20 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="style.css" />
+
+    <!-- PWA: lets the browser show "Install app" / "Add to Home Screen".
+         When installed, the app launches in a standalone window and inherits
+         all of the browser's mic/audio permissions automatically — that's
+         what makes voice work in a wrapped APK without manifest hacking. -->
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#138808" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Bharat Speaks" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="icon" type="image/svg+xml" href="icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
   </head>
   <body>
     <!-- Tiranga ribbon at the top of the page -->
@@ -107,6 +121,20 @@
               <span>Normal</span>
             </button>
           </div>
+
+          <!-- Install button. Hidden until Chrome fires `beforeinstallprompt`
+               (or never, if the user already installed the app). When tapped,
+               we trigger Chrome's native install dialog. Installed PWAs run
+               in standalone mode and inherit full mic/audio permissions. -->
+          <button id="install-app" class="install-btn" type="button" hidden
+                  title="Install Bharat Speaks for the best experience — full microphone access, works offline, opens in its own window.">
+            <svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18">
+              <path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"
+                    fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>Install app</span>
+          </button>
         </div>
 
         <!-- Two mics, one per speaker. Each side picks its language and has

@@ -1,0 +1,51 @@
+{
+  "name": "AI Communicator · Bharat Speaks",
+  "short_name": "Bharat Speaks",
+  "description": "Two-way real-time voice translator. Tap a mic, speak, and the other side hears it in their language. Works in 20+ languages including all major Indian languages.",
+  "lang": "en-IN",
+  "dir": "ltr",
+  "id": "/",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#FFFFFF",
+  "theme_color": "#138808",
+  "categories": ["productivity", "utilities", "education", "travel"],
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "permissions": ["microphone"],
+  "shortcuts": [
+    {
+      "name": "Start a conversation",
+      "short_name": "Talk",
+      "url": "/?source=shortcut",
+      "description": "Open the app ready to listen"
+    }
+  ]
+}

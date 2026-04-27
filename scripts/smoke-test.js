@@ -166,6 +166,42 @@ check("Mic switching: tapping the OTHER mic mid-recording swaps sides", () => {
   mustContain("web/app.js", "muted-other");
   mustContain("web/style.css", ".mic.side-mic.muted-other");
 });
+check("PWA: manifest, service worker, icons, and install button are wired", () => {
+  // Making the site PWA-installable is the cleanest fix for the "wrapped
+  // APK has no microphone permission" problem — when installed, the app
+  // launches in a standalone Chrome window and inherits all browser
+  // permissions automatically.
+  mustExist("web/manifest.webmanifest");
+  mustExist("web/sw.js");
+  mustExist("web/icon.svg");
+  mustExist("web/icon-maskable.svg");
+  mustExist("web/icon-192.png");
+  mustExist("web/icon-512.png");
+  mustContain("web/manifest.webmanifest", "\"display\": \"standalone\"");
+  mustContain("web/manifest.webmanifest", "\"start_url\":");
+  mustContain("web/manifest.webmanifest", "\"theme_color\":");
+  mustContain("web/manifest.webmanifest", "icon-192.png");
+  mustContain("web/manifest.webmanifest", "icon-512.png");
+  // index.html must reference the manifest + apple touch icon.
+  mustContain("web/index.html", "rel=\"manifest\"");
+  mustContain("web/index.html", "apple-touch-icon");
+  mustContain("web/index.html", "theme-color");
+  // SW must intercept fetch + cache the shell.
+  mustContain("web/sw.js", "addEventListener(\"install\"");
+  mustContain("web/sw.js", "addEventListener(\"fetch\"");
+  mustContain("web/sw.js", "SHELL_ASSETS");
+  // app.js must register the SW and wire the install button.
+  mustContain("web/app.js", "navigator.serviceWorker");
+  mustContain("web/app.js", ".register(\"sw.js\"");
+  mustContain("web/app.js", "beforeinstallprompt");
+  mustContain("web/app.js", "install-app");
+  mustContain("web/index.html", "id=\"install-app\"");
+  // Vercel must serve manifest + sw.js with the right MIME / cache headers.
+  mustContain("vercel.json", "/manifest.webmanifest");
+  mustContain("vercel.json", "/sw.js");
+  mustContain("vercel.json", "application/manifest+json");
+  mustContain("vercel.json", "Service-Worker-Allowed");
+});
 check("Translate() strips region suffix + guards against echo", () => {
   // Both engines (Lingva primary, MyMemory fallback) only accept ISO-639-1
   // codes. Region variants produce garbage/echoes. Keep these checks so we
