@@ -171,18 +171,33 @@ cases take engines, and engines hide all native code.
 ## Web demo
 
 The `web/` folder is a self-contained static demo of the same flow using
-browser APIs (SpeechRecognition + MyMemory + SpeechSynthesis). Run it
-locally with `npm run web`, or deploy it to Vercel:
+browser APIs (SpeechRecognition + MyMemory + SpeechSynthesis).
 
-1. Import the repo into Vercel.
-2. **Set Root Directory to `web`** (so Vercel ignores the Android/Gradle
-   parts of the repo).
-3. **Framework Preset**: `Other`.
-4. Leave Build Command, Output Directory, and Install Command empty.
-5. Deploy.
+### Run locally
 
-The `web/vercel.json` adds the right headers (incl. `Permissions-Policy:
-microphone=(self)` so the browser allows mic access on the deployed URL).
+```
+npm run web
+# open http://localhost:5173
+```
+
+### Deploy to Vercel
+
+The repo ships with `vercel.json` and `.vercelignore` at the root, so
+**you don't need to configure anything** in the Vercel dashboard:
+
+1. Import the repo at <https://vercel.com/new>.
+2. Click **Deploy** — leave all settings at their defaults.
+
+What `vercel.json` does for you:
+- `outputDirectory: "web"` — Vercel serves the contents of `web/` as the
+  static site (no build step).
+- `Permissions-Policy: microphone=(self)` — browsers allow `getUserMedia`
+  / `SpeechRecognition` on the deployed URL.
+- `cleanUrls`, sane caching headers (long cache for images, no-cache for
+  HTML/JS/CSS so updates ship instantly).
+
+`.vercelignore` keeps the Android app, Gradle wrappers, and scripts out
+of the deploy upload — only `web/` ends up at the edge.
 
 ---
 

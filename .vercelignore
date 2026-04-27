@@ -1,0 +1,37 @@
+# Vercel only needs the contents of web/ (set as outputDirectory in
+# vercel.json). Everything below is the Android app, Gradle, scripts, etc. —
+# none of which the static deploy needs. Keeping the upload tight makes
+# deploys faster and keeps the deployment listing clean.
+
+# Android / Gradle
+app/
+preview/
+gradle/
+gradlew
+gradlew.bat
+build.gradle.kts
+settings.gradle.kts
+gradle.properties
+.gradle/
+**/build/
+
+# Local-only scripts (not needed by the static site)
+scripts/
+ai/
+
+# Node bits — there's no build step, so node_modules shouldn't end up here
+# anyway, but be explicit.
+node_modules/
+package.json
+package-lock.json
+
+# Editor / OS
+.idea/
+.vscode/
+.specstory/
+.cursor/
+.DS_Store
+Thumbs.db
+
+# Repo docs (kept in repo, not needed in deploy)
+README.md
