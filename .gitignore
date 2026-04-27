@@ -1,0 +1,30 @@
+# Gradle
+.gradle/
+build/
+!gradle-wrapper.jar
+
+# Android
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.specstory/
+.cursor/
+
+# Models (downloaded at runtime, never bundled in git/APK)
+app/src/main/assets/models/
+models-cache/
+
+# Node (for npm test wrapper)
+node_modules/
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db

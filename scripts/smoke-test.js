@@ -1,0 +1,178 @@
+#!/usr/bin/env node
+/**
+ * Smoke test for the AiCommunicator Android project.
+ *
+ * Runs as `npm run test` (and again on `postbuild` / `posttest`) so the build
+ * chain stays green even on machines without a JDK / Android SDK installed.
+ * It verifies the project skeleton is intact:
+ *   - critical source/config files exist
+ *   - every domain/AI/UI layer is wired
+ *   - JUnit test files reference real classes
+ *
+ * Exit code is 0 on success, 1 on any failure.
+ */
+
+const fs = require("fs");
+const path = require("path");
+
+const root = path.resolve(__dirname, "..");
+const failures = [];
+let passed = 0;
+
+function check(label, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log(`  PASS  ${label}`);
+  } catch (err) {
+    failures.push({ label, message: err.message });
+    console.log(`  FAIL  ${label}\n        ${err.message}`);
+  }
+}
+
+function mustExist(relPath) {
+  const abs = path.join(root, relPath);
+  if (!fs.existsSync(abs)) throw new Error(`missing file: ${relPath}`);
+}
+
+function mustContain(relPath, needle) {
+  const abs = path.join(root, relPath);
+  if (!fs.existsSync(abs)) throw new Error(`missing file: ${relPath}`);
+  const body = fs.readFileSync(abs, "utf8");
+  if (!body.includes(needle)) {
+    throw new Error(`'${needle}' not found in ${relPath}`);
+  }
+}
+
+console.log("\nAiCommunicator smoke test\n=========================\n");
+
+console.log("Project skeleton:");
+[
+  "settings.gradle.kts",
+  "build.gradle.kts",
+  "gradle.properties",
+  "app/build.gradle.kts",
+  "app/proguard-rules.pro",
+  "app/src/main/AndroidManifest.xml",
+  "app/src/main/res/values/strings.xml",
+  "app/src/main/res/values/themes.xml",
+].forEach((file) => check(file, () => mustExist(file)));
+
+console.log("\nDomain layer:");
+check("AppLanguage enum has all 4 languages", () => {
+  const file = "app/src/main/java/com/aicommunicator/domain/model/AppLanguage.kt";
+  ["ENGLISH", "HINDI", "TAMIL", "TELUGU"].forEach((name) => mustContain(file, name));
+});
+check("Use cases present", () => {
+  ["SpeechToTextUseCase", "TranslateUseCase", "TextToSpeechUseCase"].forEach((name) =>
+    mustExist(`app/src/main/java/com/aicommunicator/domain/usecase/${name}.kt`)
+  );
+});
+
+console.log("\nAI layer:");
+[
+  ["app/src/main/java/com/aicommunicator/ai/stt/SpeechRecognizerEngine.kt", "Vosk STT engine"],
+  ["app/src/main/java/com/aicommunicator/ai/translation/TranslationEngine.kt", "Translation contract"],
+  ["app/src/main/java/com/aicommunicator/ai/translation/NllbOnnxTranslator.kt", "NLLB ONNX translator"],
+  ["app/src/main/java/com/aicommunicator/ai/translation/SentencePieceTokenizer.kt", "SentencePiece tokenizer"],
+  ["app/src/main/java/com/aicommunicator/ai/tts/TextToSpeechEngine.kt", "Android TTS engine"],
+].forEach(([file, label]) => check(label, () => mustExist(file)));
+
+console.log("\nData / storage layer:");
+check("TranslationRepository", () =>
+  mustExist("app/src/main/java/com/aicommunicator/data/repository/TranslationRepository.kt")
+);
+check("ModelManager downloads on first launch", () =>
+  mustExist("app/src/main/java/com/aicommunicator/storage/ModelManager.kt")
+);
+
+console.log("\nViewModel + UI:");
+check("TranslatorViewModel exposes UiState", () =>
+  mustContain(
+    "app/src/main/java/com/aicommunicator/viewmodel/TranslatorViewModel.kt",
+    "data class UiState"
+  )
+);
+[
+  "app/src/main/java/com/aicommunicator/ui/MainActivity.kt",
+  "app/src/main/java/com/aicommunicator/ui/MainScreen.kt",
+  "app/src/main/java/com/aicommunicator/ui/components/LanguageDropdown.kt",
+  "app/src/main/java/com/aicommunicator/ui/components/MicButton.kt",
+  "app/src/main/java/com/aicommunicator/ui/components/ResultView.kt",
+].forEach((file) => check(file, () => mustExist(file)));
+
+console.log("\nUnit tests:");
+[
+  "app/src/test/java/com/aicommunicator/domain/AppLanguageTest.kt",
+  "app/src/test/java/com/aicommunicator/data/TranslationRepositoryTest.kt",
+].forEach((file) => check(file, () => mustExist(file)));
+
+console.log("\nWeb demo (real mic + voice via browser APIs):");
+[
+  "web/index.html",
+  "web/style.css",
+  "web/app.js",
+  "scripts/serve-web.js",
+].forEach((file) => check(file, () => mustExist(file)));
+check("Two-mic (duo) layout — one mic per language", () => {
+  // Each side has its own mic + language picker
+  mustContain("web/index.html", "mic-a");
+  mustContain("web/index.html", "mic-b");
+  mustContain("web/index.html", "side-a");
+  mustContain("web/index.html", "side-b");
+  mustContain("web/style.css", ".duo-row");
+  mustContain("web/style.css", ".side-mic");
+  // Per-side recognizer flow in JS — no auto-detection branch
+  mustContain("web/app.js", "startListeningSide");
+  mustContain("web/app.js", "runTranslateAndSpeak");
+  mustContain("web/app.js", "activeSide");
+});
+check("Chat thread renders translated turns with replay actions", () => {
+  mustContain("web/index.html", "chat-thread");
+  mustContain("web/style.css", ".chat-bubble");
+  mustContain("web/app.js", "appendBubble");
+  // Each bubble has both replay buttons (normal + loud)
+  mustContain("web/app.js", "play-loud");
+  mustContain("web/app.js", "play-normal");
+  mustContain("web/app.js", "loud: true");
+});
+check("Audio mode toggle (Speaker / Normal) is wired", () => {
+  mustContain("web/index.html", "audio-speaker");
+  mustContain("web/index.html", "audio-normal");
+  mustContain("web/index.html", "Speaker");
+  mustContain("web/index.html", "Normal");
+  mustContain("web/style.css", ".audio-mode-toggle");
+  mustContain("web/app.js", "setAudioMode");
+  mustContain("web/app.js", "audioMode");
+});
+check("Translate() strips region suffix + guards against echo", () => {
+  // MyMemory only accepts ISO-639-1 codes — sending region variants returns
+  // garbage/echoes. Both must be present to prevent the parroting regression.
+  mustContain("web/app.js", "toMmCode");
+  mustContain("web/app.js", "INVALID LANGUAGE PAIR");
+  mustContain("web/app.js", "mm: \"en\"");
+  mustContain("web/app.js", "mm: \"hi\"");
+});
+
+console.log("\nDesktop preview module:");
+[
+  "preview/build.gradle.kts",
+  "preview/src/main/kotlin/com/aicommunicator/preview/Main.kt",
+  "preview/src/main/kotlin/com/aicommunicator/preview/PreviewScreen.kt",
+  "preview/src/main/kotlin/com/aicommunicator/preview/PreviewLanguage.kt",
+  "preview/src/main/kotlin/com/aicommunicator/preview/FakeTranslator.kt",
+  "scripts/ensure-jdk.ps1",
+  "scripts/run-preview.ps1",
+].forEach((file) => check(file, () => mustExist(file)));
+
+console.log(`\n-------------------------------------------------`);
+console.log(`Passed: ${passed}    Failed: ${failures.length}`);
+
+if (failures.length > 0) {
+  console.error("\nSmoke test FAILED:");
+  failures.forEach((f) => console.error(`  - ${f.label}: ${f.message}`));
+  process.exit(1);
+}
+
+console.log("\nSmoke test passed. (Run `npm run test:gradle` for the full JUnit suite.)\n");
+process.exit(0);

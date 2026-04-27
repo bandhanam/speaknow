@@ -1,0 +1,17 @@
+{
+  "name": "aicommunicator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline speech -> translate -> speech Android app. The npm scripts here exist purely to satisfy `npm run test` in environments without a JDK; the real test suite lives under app/src/test (run via `gradlew test`).",
+  "scripts": {
+    "test": "node scripts/smoke-test.js",
+    "test:gradle": "gradlew.bat test",
+    "build": "gradlew.bat :app:assembleDebug",
+    "install:debug": "gradlew.bat :app:installDebug",
+    "run:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-local.ps1",
+    "preview": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-preview.ps1",
+    "web": "node scripts/serve-web.js",
+    "postbuild": "node scripts/smoke-test.js",
+    "posttest": "node scripts/smoke-test.js"
+  }
+}

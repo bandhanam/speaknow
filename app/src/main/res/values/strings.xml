@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI Communicator</string>
+    <string name="tap_to_speak">Tap to Speak</string>
+    <string name="listening">Listening…</string>
+    <string name="translating">Translating…</string>
+    <string name="speaking">Speaking…</string>
+    <string name="input_label">You said</string>
+    <string name="output_label">Translation</string>
+    <string name="play_audio">Play audio</string>
+    <string name="swap_languages">Swap languages</string>
+    <string name="downloading_models">Downloading offline models…</string>
+    <string name="ready">Ready</string>
+    <string name="permission_required">Microphone permission is required.</string>
+</resources>
