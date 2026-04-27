@@ -146,12 +146,27 @@ check("Audio mode toggle (Speaker / Normal) is wired", () => {
   mustContain("web/app.js", "audioMode");
 });
 check("Translate() strips region suffix + guards against echo", () => {
-  // MyMemory only accepts ISO-639-1 codes — sending region variants returns
-  // garbage/echoes. Both must be present to prevent the parroting regression.
+  // Both engines (Lingva primary, MyMemory fallback) only accept ISO-639-1
+  // codes. Region variants produce garbage/echoes. Keep these checks so we
+  // don't regress the parroting bug.
   mustContain("web/app.js", "toMmCode");
   mustContain("web/app.js", "INVALID LANGUAGE PAIR");
   mustContain("web/app.js", "mm: \"en\"");
   mustContain("web/app.js", "mm: \"hi\"");
+});
+check("Lingva is the primary translation engine, MyMemory is the fallback", () => {
+  // Free, no-key Lingva proxy in front of Google Translate is now the
+  // primary engine; MyMemory is only used if every Lingva mirror is down.
+  mustContain("web/app.js", "LINGVA_MIRRORS");
+  mustContain("web/app.js", "translateViaLingva");
+  mustContain("web/app.js", "translateViaMyMemory");
+  mustContain("web/app.js", "lingva.ml");
+  // We rotate through multiple mirrors so a single one going down doesn't
+  // break the demo — assert at least 2 are configured.
+  const body = fs.readFileSync(path.join(root, "web/app.js"), "utf8");
+  const mirrors = (body.match(/https:\/\/[\w.-]*lingva[\w.-]*/g) || []).length
+    + (body.match(/https:\/\/translate\.plausibility\.cloud/g) || []).length;
+  if (mirrors < 2) throw new Error(`expected >=2 Lingva mirrors, found ${mirrors}`);
 });
 
 console.log("\nDesktop preview module:");

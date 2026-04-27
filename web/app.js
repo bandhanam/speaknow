@@ -654,11 +654,94 @@ async function runTranslateAndSpeak(sideId, text) {
 }
 
 // ---------------------------------------------------------------------------
-// Translation via MyMemory (public, free, no key). Strip region suffixes
-// because the API only accepts plain ISO 639-1 codes.
+// Translation — fully free, no API keys, no signup.
+//
+// We use **Lingva Translate** as the primary engine. Lingva is an open-source
+// proxy in front of Google Translate, so we get Google's quality without
+// needing a Google Cloud account or paying per character. There are several
+// public mirrors (lingva.ml, lingva.thedaviddelta.com, etc.) — we try them
+// in order, then fall back to MyMemory (the previous engine) as a last
+// resort if every Lingva mirror is down.
+//
+// Lingva accepts plain ISO 639-1 codes ("en", "hi", "ta") — same as MyMemory —
+// so the existing toMmCode() helper works for both. We strip region suffixes
+// like "en-IN" → "en" because the proxied Google endpoint expects bare codes.
 // ---------------------------------------------------------------------------
+
+// Public Lingva mirrors. lingva.ml is the canonical instance; the others are
+// official community mirrors documented in the Lingva README. We rotate
+// through them so a single mirror going down doesn't break the demo.
+const LINGVA_MIRRORS = [
+  "https://lingva.ml",
+  "https://lingva.lunar.icu",
+  "https://lingva.garudalinux.org",
+  "https://translate.plausibility.cloud",
+];
+
+// Strip "en-IN" → "en", uppercase normalized, etc. Both Lingva and MyMemory
+// only accept plain ISO 639-1 codes; region variants get rejected.
 function toMmCode(code) {
   return String(code || "").split("-")[0].toLowerCase();
+}
+
+// Race a fetch against a per-call timeout so a hung mirror doesn't block the
+// whole translation chain. AbortController would be cleaner but Promise.race
+// works everywhere and lets us keep the code readable.
+function fetchWithTimeout(url, timeoutMs = 6000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  return fetch(url, { signal: ctrl.signal }).finally(() => clearTimeout(timer));
+}
+
+function isBogusTranslation(text, original) {
+  if (!text) return true;
+  const t = text.trim();
+  if (!t) return true;
+  if (t.toLowerCase() === original.trim().toLowerCase()) return true;
+  if (/^MYMEMORY WARNING/i.test(t)) return true;
+  if (/INVALID LANGUAGE PAIR/i.test(t)) return true;
+  if (/PLEASE SELECT TWO DISTINCT LANGUAGES/i.test(t)) return true;
+  return false;
+}
+
+async function translateViaLingva(text, src, tgt) {
+  const path = `/api/v1/${src}/${tgt}/${encodeURIComponent(text)}`;
+  const errors = [];
+  for (const mirror of LINGVA_MIRRORS) {
+    try {
+      const res = await fetchWithTimeout(mirror + path, 6000);
+      if (!res.ok) {
+        errors.push(`${mirror} HTTP ${res.status}`);
+        continue;
+      }
+      const json = await res.json();
+      const out = json?.translation;
+      if (!isBogusTranslation(out, text)) {
+        console.log("[translate] Lingva ✓ via", mirror);
+        return out;
+      }
+      errors.push(`${mirror} returned bogus/echo`);
+    } catch (err) {
+      errors.push(`${mirror} ${err.name === "AbortError" ? "timeout" : err.message}`);
+    }
+  }
+  // All Lingva mirrors failed — let the caller try MyMemory.
+  throw new Error(`Lingva unavailable: ${errors.join("; ")}`);
+}
+
+async function translateViaMyMemory(text, src, tgt) {
+  const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${src}|${tgt}`;
+  const res = await fetchWithTimeout(url, 6000);
+  if (!res.ok) throw new Error(`MyMemory HTTP ${res.status}`);
+  const json = await res.json();
+
+  const direct = json?.responseData?.translatedText;
+  if (!isBogusTranslation(direct, text)) return direct;
+
+  const match = json?.matches?.find((m) => !isBogusTranslation(m.translation, text));
+  if (match?.translation) return match.translation;
+
+  throw new Error(`MyMemory returned no usable translation (${src}→${tgt})`);
 }
 
 async function translate(text, from, to) {
@@ -667,25 +750,20 @@ async function translate(text, from, to) {
   if (!srcCode || !tgtCode) throw new Error("Missing language code");
   if (srcCode === tgtCode) return text;
 
-  const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${srcCode}|${tgtCode}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = await res.json();
+  // 1) Try Lingva mirrors (Google Translate quality, no key, no rate limit).
+  try {
+    return await translateViaLingva(text, srcCode, tgtCode);
+  } catch (lingvaErr) {
+    console.warn("[translate] Lingva failed, falling back to MyMemory:", lingvaErr.message);
+  }
 
-  const isBogus = (t) =>
-    !t ||
-    /^MYMEMORY WARNING/i.test(t) ||
-    /INVALID LANGUAGE PAIR/i.test(t) ||
-    /PLEASE SELECT TWO DISTINCT LANGUAGES/i.test(t) ||
-    t.trim().toLowerCase() === text.trim().toLowerCase();
-
-  const direct = json?.responseData?.translatedText;
-  if (!isBogus(direct)) return direct;
-
-  const match = json?.matches?.find((m) => !isBogus(m.translation));
-  if (match?.translation) return match.translation;
-
-  throw new Error(`No translation available (${srcCode}→${tgtCode})`);
+  // 2) Fall back to MyMemory if every Lingva mirror is unreachable.
+  try {
+    return await translateViaMyMemory(text, srcCode, tgtCode);
+  } catch (mmErr) {
+    console.warn("[translate] MyMemory also failed:", mmErr.message);
+    throw new Error(`No translation available (${srcCode}→${tgtCode})`);
+  }
 }
 
 // ---------------------------------------------------------------------------
